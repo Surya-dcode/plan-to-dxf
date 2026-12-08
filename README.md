@@ -1,6 +1,8 @@
 # plan-to-dxf
 
-plan-to-dxf turns a floor plan stored as JSON, the kind a web floor plan editor keeps, into a DXF file that an architect can open in AutoCAD, BricsCAD or LibreCAD and keep drawing on. Walls come out as one clean outline at their real thickness, doors have leaves and swing arcs, windows use the usual plan symbol, rooms are labelled with an area measured from the inside wall faces, and everything sits on layers named after the US National CAD Standard. It is a small Python library and command line tool built on ezdxf and shapely.
+Export a floor plan from a browser editor the quick way, with a line or rectangle per wall and a gap per door, and the architect who opens the DXF has to redraw most of it. plan-to-dxf produces a file they can open in AutoCAD, BricsCAD or LibreCAD and keep drawing on.
+
+It reads a floor plan stored as JSON, the kind a web floor plan editor keeps. Walls come out as one clean outline at their real thickness, doors have leaves and swing arcs, windows use the usual plan symbol, rooms are labelled with an area measured from the inside wall faces, and everything sits on layers named after the US National CAD Standard. It is a small Python library and command line tool built on ezdxf and shapely.
 
 ![Preview of the sample house, rendered from the exported DXF](docs/sample_house.png)
 
@@ -8,7 +10,9 @@ plan-to-dxf turns a floor plan stored as JSON, the kind a web floor plan editor 
 
 A browser editor stores a wall as a centreline with a thickness, a door as an offset along a wall, and a room as a polygon. The quick way to export that is to write what is stored: a line per wall centreline, or a rectangle per wall, a gap where each door goes, and the room name at the polygon's centroid.
 
-An architect who opens that file has to redraw most of it. A centreline runs down the middle of a wall, where a plan has no line at all. Rectangles overlap at every corner and T-junction, so lines run through the middle of walls and hatches double up. In the sample house in this repo, drawing each wall as its own rectangle puts 392 inches of rectangle edge on top of or inside another wall, and the rectangles overlap by 368 square inches. A door drawn as a gap says nothing about which way it swings. A room polygon traced on the wall centrelines gives a larger area than the floor the editor showed: the sample's living and dining area is 468.0 sq ft on centrelines and 449.0 sq ft between the wall faces. And the centroid of an L-shaped room can land outside the room.
+An architect who opens that file has to redraw most of it. A centreline runs down the middle of a wall, where a plan has no line at all. Rectangles overlap at every corner and T-junction, so lines run through the middle of walls and hatches double up. In the sample house in this repo, drawing each wall as its own rectangle puts 392 inches of rectangle edge on top of or inside another wall, and the rectangles overlap by 368 square inches.
+
+Doors and rooms have their own problems. A door drawn as a gap says nothing about which way it swings. A room polygon traced on the wall centrelines gives a larger area than the floor the editor showed: the sample's living and dining area is 468.0 sq ft on centrelines and 449.0 sq ft between the wall faces. The centroid of an L-shaped room can even land outside the room.
 
 ## The design
 
@@ -25,7 +29,7 @@ The sample house has 11 wall centrelines. After the union and the 16 opening cut
 
 ### Doors, sliders and windows
 
-- Door: the leaf is drawn open at 90 degrees as a 1.5 inch thick rectangle from the hinge jamb, with a quarter-circle swing arc, radius equal to the door width, from the leaf tip back to the latch jamb. Both sit on the face of the wall the door swings towards.
+- Door: the leaf is drawn open at 90 degrees as a 1.5 inch thick rectangle from the hinge jamb, with a quarter-circle swing arc (radius equal to the door width) from the leaf tip back to the latch jamb. Both sit on the face of the wall the door swings towards.
 - Sidelights: an entry door can have narrow fixed glass panels on either side. The rough opening is the door plus its sidelights. Each sidelight gets the window symbol and a post line across the wall where it meets the door.
 - Slider: two 1.5 inch panels in separate tracks, each a little over half the opening, overlapping by 2 inches in the middle.
 - Window: a sill line on each wall face across the opening and a double glass line in the middle. A combination unit (`"units": [30, 48, 30]`) is drawn as separate windows with a mullion line across the wall between each pair.
@@ -39,7 +43,7 @@ Hinge and swing are given relative to the wall's direction from `a` to `b`:
 
 The room polygon can be traced on the wall centrelines or on the inside faces. Either way the solid wall footprint (before openings are cut) is subtracted, so the area is the floor between the inside faces and a doorway does not add a strip of floor. The area is printed to one decimal in square feet, or square metres for metric plans.
 
-The label goes at the pole of inaccessibility (shapely's `polylabel`): the point inside the polygon farthest from its edges, which is inside the room even for an L or U shape. In a rectangle every point along the middle line is equally far from the long edges, so when the centroid is inside the room and at least 90% as far from the edges as the pole, the centroid is used and the label stays centred. The floor boundary itself is written on `A-AREA`, which is switched off and set not to plot, for anyone who wants to check an area in CAD.
+The label goes at the pole of inaccessibility (shapely's `polylabel`): the point inside the polygon farthest from its edges, which is inside the room even for an L or U shape. In a rectangle, every point along the middle line is equally far from the long edges, so the pole alone does not keep the label centred. When the centroid is inside the room and at least 90% as far from the edges as the pole, the label goes at the centroid instead. The floor boundary itself is written on `A-AREA`, which is switched off and set not to plot; it is there for anyone who wants to check an area in CAD.
 
 ### Layers, units and extended data
 
@@ -145,7 +149,7 @@ print(sum(r.boundary.intersection(o).length for r, o in zip(rects, others, stric
 | `openings[].units` | Windows only. Widths of the mulled units in order from `a` to `b`, as numbers or `{ "width": n }`. |
 | `rooms[].polygon` | Room outline, traced on centrelines or on inside faces. |
 
-Loading raises a `PlanError` naming the problem if an opening points at a missing wall, runs past the end of its wall, overlaps another opening on the same wall, or has unit widths that do not add up to its width, and for duplicate ids or unknown units.
+Loading raises a `PlanError` that names the problem if an opening points at a missing wall, runs past the end of its wall, overlaps another opening on the same wall, or has unit widths that do not add up to its width. Duplicate ids and unknown units raise it too.
 
 The sample in `examples/sample_house.json` is a made-up single-storey house, 40 by 28 feet on the centrelines, with two bedrooms, a bath, a closet, a hall, a kitchen and an L-shaped living and dining room.
 
@@ -168,12 +172,12 @@ The 57 tests run in about a second. Most of them export a plan, read the DXF bac
 - `test_cli_and_audit.py`: `doc.audit()` reports no errors and no fixes, `ezdxf.recover` reads the file without errors, the preview is a PNG, bad input exits with status 1, and two runs give the same entities in the same order.
 - `test_plan.py`: the validation errors listed above.
 
-CI runs `ruff check`, `ruff format --check` and `pytest`, then exports the sample and runs `ezdxf audit` on it, on Python 3.11 and 3.12 (`.github/workflows/ci.yml`).
+On Python 3.11 and 3.12, CI runs `ruff check`, `ruff format --check` and `pytest`, then exports the sample and runs `ezdxf audit` on it (`.github/workflows/ci.yml`).
 
 ## Limits
 
 - Only ezdxf has read these files in testing. They use plain R2010 entities (LINE, ARC, LWPOLYLINE, HATCH, TEXT, DIMENSION), but they have not been opened in AutoCAD, BricsCAD or LibreCAD as part of this repo.
-- One storey per file, all in model space. No title block, paper space layouts or viewports.
+- Each file holds one storey, all in model space, with no title block, paper space layouts or viewports.
 - Walls are straight. Curved walls, and walls that cross each other without ending at a junction, are not handled.
 - A wall end counts as joined when it lies inside another wall's thickness. Two walls that nearly meet with a small gap stay apart.
 - Each opening is cut only through its own wall, a little past its faces. An opening placed over a wall junction is not detected.
